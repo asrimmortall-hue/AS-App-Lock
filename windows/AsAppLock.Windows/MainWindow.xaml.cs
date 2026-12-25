@@ -75,23 +75,33 @@ public partial class MainWindow : Window
         UpdateProtectionVisuals();
         UpdateAuthSummary();
 
+        var startMinimized = Environment.GetCommandLineArgs().Contains("--tray", StringComparer.OrdinalIgnoreCase);
+
+        // Hide dashboard BEFORE async app scan so no controls or protected list flash before authentication
+        if (!_vm.NeedsInitialSetup)
+        {
+            _vm.Sessions.MarkSelfAppUnlocked(false);
+            Hide();
+        }
+
         await _vm.InitializeAsync();
         _tray.UpdateProtectionStatus(_vm.Settings.IsProtectionEnabled, _vm.ProtectedAppsCount);
 
         if (_vm.NeedsInitialSetup)
         {
             SetupOverlay.Visibility = Visibility.Visible;
+            Opacity = 1;
+            Show();
+            Activate();
         }
         else
         {
             StartMonitorIfEnabled();
-            var startMinimized = Environment.GetCommandLineArgs().Contains("--tray", StringComparer.OrdinalIgnoreCase);
             if (startMinimized)
             {
-                Hide();
                 _tray.ShowAlert("AS App Lock", $"Protecting {_vm.ProtectedAppsCount} app(s) in the background.", ToolTipIcon.Info);
             }
-            else if (!_vm.Sessions.IsSelfAppUnlocked)
+            else
             {
                 LockDashboardNow();
             }
@@ -233,14 +243,18 @@ public partial class MainWindow : Window
     {
         Dispatcher.Invoke(() =>
         {
+            if (!_vm.NeedsInitialSetup && !_vm.Sessions.IsSelfAppUnlocked)
+            {
+                // Keep dashboard completely hidden until password/PIN authentication succeeds
+                Hide();
+                LockDashboardNow();
+                return;
+            }
+
+            Opacity = 1;
             Show();
             WindowState = WindowState.Normal;
             Activate();
-
-            if (!_vm.NeedsInitialSetup && !_vm.Sessions.IsSelfAppUnlocked)
-            {
-                LockDashboardNow();
-            }
         });
     }
 
@@ -249,6 +263,7 @@ public partial class MainWindow : Window
         if (_vm.NeedsInitialSetup || _isShowingLockWindow) return;
         _isShowingLockWindow = true;
         _vm.Sessions.MarkSelfAppUnlocked(false);
+        Hide();
 
         var lockWin = new LockWindow(new LockWindowRequest
         {
@@ -272,6 +287,7 @@ public partial class MainWindow : Window
             },
             GetLockoutSecondsRemaining = _vm.GetLockoutSecondsRemaining,
             BlockProcessInBackground = false,
+            PreferPasswordMode = _vm.HasPasswordConfigured && _vm.Settings.IsPasswordFallbackEnabled,
             OnFailedAttempt = (name, reason) =>
             {
                 var attempts = _vm.RecordFailedAttempt(name, reason);
@@ -295,6 +311,10 @@ public partial class MainWindow : Window
         }
         else
         {
+            Opacity = 1;
+            Show();
+            WindowState = WindowState.Normal;
+            Activate();
             UpdateAuthSummary();
             UpdateSecurityQuestionStatusLabel();
             _vm.SyncAllViews();
@@ -629,9 +649,11 @@ public partial class MainWindow : Window
     {
         if (!_forceExit && _vm.Settings.MinimizeToTray && !_vm.NeedsInitialSetup)
         {
+            // Re-lock dashboard immediately on close so reopening AS App Lock ALWAYS requires authentication
+            _vm.Sessions.MarkSelfAppUnlocked(false);
             e.Cancel = true;
             Hide();
-            _tray.ShowAlert("AS App Lock is still running", "Double-click the tray icon to open the dashboard.", ToolTipIcon.Info);
+            _tray.ShowAlert("AS App Lock is still running", "Authentication is required to reopen the dashboard.", ToolTipIcon.Info);
             return;
         }
         _monitor.Dispose();

@@ -30,6 +30,7 @@ public sealed class LockWindowRequest
     public required Action<string, string> OnFailedAttempt { get; init; }
     public required Action<string> OnUnlocked { get; init; }
     public bool BlockProcessInBackground { get; init; } = true;
+    public bool PreferPasswordMode { get; init; } = false;
 }
 
 public partial class LockWindow : Window
@@ -100,6 +101,14 @@ public partial class LockWindow : Window
         UpdatePinDots();
         UpdateLockoutDisplay();
 
+        if (request.PreferPasswordMode && request.AllowPasswordFallback)
+        {
+            HideAllPanels();
+            PasswordPanel.Visibility = Visibility.Visible;
+            StatusText.Text = "Enter your password to open AS App Lock";
+            StatusText.Foreground = new SolidColorBrush(ColorFromHex("#CBD5E1"));
+        }
+
         Loaded += async (_, _) =>
         {
             _selfHwnd = new WindowInteropHelper(this).Handle;
@@ -111,6 +120,8 @@ public partial class LockWindow : Window
 
             Activate();
             Focus();
+            if (PasswordPanel.Visibility == Visibility.Visible)
+                MasterPasswordBox.Focus();
 
             if (_request.AllowWindowsHello && _request.GetLockoutSecondsRemaining() == 0)
             {
