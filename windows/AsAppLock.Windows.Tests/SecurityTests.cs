@@ -145,4 +145,46 @@ public class SessionManagerTests
         Assert.False(mgr.IsSelfAppUnlocked);
         Assert.True(mgr.OnForegroundProcessChanged("notepad", true, "When Windows locks", "AsAppLock.Windows"));
     }
+
+    [Fact]
+    public void SecurityQuestionNormalization_MatchesCaseInsensitively()
+    {
+        Assert.Equal("fluffy dog", PersistenceService.NormalizeSecurityAnswer("  Fluffy   DOG  "));
+        var h = PinCrypto.HashSecret(PersistenceService.NormalizeSecurityAnswer("Fluffy Dog"));
+        Assert.True(PinCrypto.VerifySecret(PersistenceService.NormalizeSecurityAnswer("fluffy   dog"), h.HashBase64, h.SaltBase64));
+        Assert.False(PinCrypto.VerifySecret(PersistenceService.NormalizeSecurityAnswer("other pet"), h.HashBase64, h.SaltBase64));
+    }
+
+    [Fact]
+    public void ProtectedAppsPersistAcrossSaveBeforeScanAndReload()
+    {
+        var tmpDir = Path.Combine(Path.GetTempPath(), $"asapplock_persist_{Guid.NewGuid():N}");
+        try
+        {
+            var p1 = new PersistenceService(tmpDir);
+            p1.SaveState(new PersistedState
+            {
+                IsOnboardingComplete = true,
+                ProtectedApps = [new PersistedProtectedApp("Notepad", "notepad", @"C:\Windows\notepad.exe", "Microsoft", "Utilities")]
+            });
+
+            // Simulate reopening the app and toggling a setting BEFORE LoadInstalledAppsAsync finishes
+            var p2 = new PersistenceService(tmpDir);
+            var vm = new AsAppLock.Windows.ViewModels.MainViewModel(p2);
+            Assert.True(vm.IsProcessProtected("notepad"));
+            Assert.True(vm.IsProcessProtected("NOTEPAD.EXE"));
+            vm.Settings.IsDarkMode = false;
+            vm.SaveSettings();
+
+            // Simulate closing & reopening again — notepad MUST still be locked
+            var vmReloaded = new AsAppLock.Windows.ViewModels.MainViewModel(new PersistenceService(tmpDir));
+            Assert.True(vmReloaded.IsProcessProtected("notepad"));
+            Assert.Equal(1, vmReloaded.ProtectedAppsCount);
+        }
+        finally
+        {
+            if (Directory.Exists(tmpDir))
+                Directory.Delete(tmpDir, recursive: true);
+        }
+    }
 }

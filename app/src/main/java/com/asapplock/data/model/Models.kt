@@ -37,7 +37,9 @@ data class AppSettings(
     val lockScreenTheme: LockThemeStyle = LockThemeStyle.COSMIC_PURPLE,
     val themeMode: ThemeMode = ThemeMode.DARK,
     val lockSelfAppEnabled: Boolean = true,
-    val hasRecoveryCode: Boolean = false
+    val hasRecoveryCode: Boolean = false,
+    val securityQuestion: String = "",
+    val hasSecurityQuestion: Boolean = false
 )
 
 data class AppInfo(

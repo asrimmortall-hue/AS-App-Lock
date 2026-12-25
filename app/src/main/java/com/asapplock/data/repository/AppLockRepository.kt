@@ -81,6 +81,30 @@ class AppLockRepository(
         PinHasher.verifySecret(normalized, prefs.getRecoveryHash(), prefs.getRecoverySalt())
     }
 
+    suspend fun saveSecurityQuestion(question: String, answer: String): Result<Unit> =
+        withContext(Dispatchers.Default) {
+            val cleanQ = question.trim()
+            val cleanA = normalizeSecurityAnswer(answer)
+            if (cleanQ.length < 6) {
+                return@withContext Result.failure(IllegalArgumentException("Enter a valid security question"))
+            }
+            if (cleanA.length < 2) {
+                return@withContext Result.failure(IllegalArgumentException("Answer must be at least 2 characters"))
+            }
+            val hashed = PinHasher.hashSecret(cleanA)
+            prefs.saveSecurityQuestion(cleanQ, hashed.hashBase64, hashed.saltBase64)
+            Result.success(Unit)
+        }
+
+    suspend fun verifySecurityAnswer(answer: String): Boolean = withContext(Dispatchers.Default) {
+        val cleanA = normalizeSecurityAnswer(answer)
+        if (cleanA.isEmpty()) return@withContext false
+        PinHasher.verifySecret(cleanA, prefs.getSecurityAnswerHash(), prefs.getSecurityAnswerSalt())
+    }
+
+    private fun normalizeSecurityAnswer(input: String): String =
+        input.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+
     fun getLockoutRemainingMillis(): Long {
         val until = prefs.getLockoutUntilMillis()
         val remaining = until - System.currentTimeMillis()

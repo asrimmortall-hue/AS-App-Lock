@@ -113,6 +113,18 @@ public partial class MainWindow : Window
         UpdateProtectionVisuals();
     }
 
+    public void BringToFrontFromSecondLaunch() => RestoreAndAuthenticateDashboard();
+
+    private void UpdateSecurityQuestionStatusLabel()
+    {
+        if (SecurityQuestionStatusText == null) return;
+        SecurityQuestionStatusText.Text = _vm.HasSecurityQuestionConfigured
+            ? "✓ Configured & hashed securely"
+            : "Not configured yet";
+        SecurityQuestionStatusText.Foreground = new SolidColorBrush(
+            ColorFromHex(_vm.HasSecurityQuestionConfigured ? "#10B981" : "#F59E0B"));
+    }
+
     private void OnForegroundProcessChanged(string processName, IntPtr hwnd)
     {
         if (_vm.NeedsInitialSetup || !_vm.Settings.IsProtectionEnabled || _isShowingLockWindow) return;
@@ -132,8 +144,13 @@ public partial class MainWindow : Window
             _isShowingLockWindow = true;
             _vm.Sessions.MarkLockShowing(processName);
 
-            // Minimize the protected window immediately before displaying the lock overlay
-            ForegroundAppMonitor.MinimizeWindow(hwnd);
+            // Minimize ALL visible windows of the protected process immediately
+            var initialBlocked = ForegroundAppMonitor.MinimizeAllWindowsForProcess(processName);
+            if (!initialBlocked.Contains(hwnd) && hwnd != IntPtr.Zero)
+            {
+                ForegroundAppMonitor.MinimizeWindow(hwnd);
+                initialBlocked.Add(hwnd);
+            }
 
             var app = _vm.FindAppByProcess(processName);
             var displayName = app?.Name ?? processName;
@@ -148,10 +165,19 @@ public partial class MainWindow : Window
                 AllowWindowsHello = _vm.Settings.IsWindowsHelloEnabled,
                 AllowPasswordFallback = _vm.Settings.IsPasswordFallbackEnabled && _vm.HasPasswordConfigured,
                 HasRecoveryKey = _vm.HasRecoveryCodeConfigured,
+                SecurityQuestion = _vm.SecurityQuestionText,
+                HasSecurityQuestion = _vm.HasSecurityQuestionConfigured,
                 VerifyPin = _vm.Persistence.VerifyPin,
                 VerifyPassword = _vm.Persistence.VerifyPassword,
                 VerifyRecoveryCode = _vm.Persistence.VerifyRecoveryCode,
+                VerifySecurityAnswer = _vm.Persistence.VerifySecurityAnswer,
+                ResetCredentials = (newPin, newPwd, source) =>
+                {
+                    var ok = _vm.TryResetCredentials(newPin, newPwd, source, out var msg);
+                    return (ok, msg);
+                },
                 GetLockoutSecondsRemaining = _vm.GetLockoutSecondsRemaining,
+                BlockProcessInBackground = true,
                 OnFailedAttempt = (name, reason) =>
                 {
                     var attempts = _vm.RecordFailedAttempt(name, reason);
@@ -175,13 +201,20 @@ public partial class MainWindow : Window
 
             if (lockWin.WasUnlocked)
             {
-                ForegroundAppMonitor.RestoreAndFocusWindow(hwnd);
-                if (lockWin.UsedRecoveryKey)
+                var allToRestore = initialBlocked.Union(lockWin.BlockedWindowHandles);
+                ForegroundAppMonitor.RestoreAndFocusWindows(allToRestore, hwnd);
+                UpdateAuthSummary();
+                if (lockWin.UsedRecoveryFlow)
                 {
-                    RestoreAndAuthenticateDashboard();
-                    ShowPage(NavPage.Security);
-                    ShowToast("Recovery key accepted — please set a new PIN.");
+                    ShowToast("PIN/Password updated securely!");
                 }
+            }
+            else
+            {
+                // Keep protected app completely inaccessible & force re-lock if clicked again
+                ForegroundAppMonitor.MinimizeAllWindowsForProcess(processName);
+                _vm.Sessions.ClearSession(processName);
+                _vm.Sessions.ResetCurrentProcess();
             }
         });
     }
@@ -226,10 +259,19 @@ public partial class MainWindow : Window
             AllowWindowsHello = _vm.Settings.IsWindowsHelloEnabled,
             AllowPasswordFallback = _vm.Settings.IsPasswordFallbackEnabled && _vm.HasPasswordConfigured,
             HasRecoveryKey = _vm.HasRecoveryCodeConfigured,
+            SecurityQuestion = _vm.SecurityQuestionText,
+            HasSecurityQuestion = _vm.HasSecurityQuestionConfigured,
             VerifyPin = _vm.Persistence.VerifyPin,
             VerifyPassword = _vm.Persistence.VerifyPassword,
             VerifyRecoveryCode = _vm.Persistence.VerifyRecoveryCode,
+            VerifySecurityAnswer = _vm.Persistence.VerifySecurityAnswer,
+            ResetCredentials = (newPin, newPwd, source) =>
+            {
+                var ok = _vm.TryResetCredentials(newPin, newPwd, source, out var msg);
+                return (ok, msg);
+            },
             GetLockoutSecondsRemaining = _vm.GetLockoutSecondsRemaining,
+            BlockProcessInBackground = false,
             OnFailedAttempt = (name, reason) =>
             {
                 var attempts = _vm.RecordFailedAttempt(name, reason);
@@ -244,7 +286,6 @@ public partial class MainWindow : Window
             }
         });
 
-        lockWin.Owner = IsVisible ? this : null;
         lockWin.ShowDialog();
         _isShowingLockWindow = false;
 
@@ -252,10 +293,13 @@ public partial class MainWindow : Window
         {
             Hide();
         }
-        else if (lockWin.UsedRecoveryKey)
+        else
         {
-            ShowPage(NavPage.Security);
-            ShowToast("Recovery key verified — set a new PIN below.");
+            UpdateAuthSummary();
+            UpdateSecurityQuestionStatusLabel();
+            _vm.SyncAllViews();
+            if (lockWin.UsedRecoveryFlow)
+                ShowToast("PIN/Password updated securely!");
         }
     }
 
@@ -264,6 +308,8 @@ public partial class MainWindow : Window
         var pin = SetupPinBox.Password.Trim();
         var confirm = SetupConfirmPinBox.Password.Trim();
         var optionalPwd = SetupPasswordBox.Password;
+        var secQuestion = SetupSecurityQuestionCombo.Text?.Trim();
+        var secAnswer = SetupSecurityAnswerBox.Password;
 
         if (pin.Length is not (4 or 6) || !pin.All(char.IsDigit))
         {
@@ -277,9 +323,15 @@ public partial class MainWindow : Window
             SetupErrorText.Visibility = Visibility.Visible;
             return;
         }
+        if (string.IsNullOrWhiteSpace(secQuestion) || string.IsNullOrWhiteSpace(secAnswer) || secAnswer.Trim().Length < 2)
+        {
+            SetupErrorText.Text = "Please choose a Security Question and enter an answer (at least 2 characters) for Forgot PIN/Password recovery.";
+            SetupErrorText.Visibility = Visibility.Visible;
+            return;
+        }
 
         SetupErrorText.Visibility = Visibility.Collapsed;
-        var recoveryCode = _vm.CompleteOnboarding(pin, optionalPwd, _vm.IsWindowsHelloAvailable);
+        var recoveryCode = _vm.CompleteOnboarding(pin, optionalPwd, _vm.IsWindowsHelloAvailable, secQuestion, secAnswer);
         SetupRecoveryCodeText.Text = recoveryCode;
         SetupRecoveryPanel.Visibility = Visibility.Visible;
         SetupSubmitBtn.Visibility = Visibility.Collapsed;
@@ -301,6 +353,10 @@ public partial class MainWindow : Window
 
     private void ShowPage(NavPage page)
     {
+        // Always synchronize all collections & IsProtected flags from canonical state on every screen switch
+        _vm.SyncAllViews();
+        UpdateSecurityQuestionStatusLabel();
+
         _vm.CurrentPage = page;
         PageDashboard.Visibility = page == NavPage.Dashboard ? Visibility.Visible : Visibility.Collapsed;
         PageMyApps.Visibility = page == NavPage.MyApps ? Visibility.Visible : Visibility.Collapsed;
@@ -451,6 +507,20 @@ public partial class MainWindow : Window
         UpdateAuthSummary();
     }
 
+    private void SaveSecurityQuestion_Click(object sender, RoutedEventArgs e)
+    {
+        var question = SecurityQuestionCombo.Text;
+        var answer = SecurityAnswerSettingBox.Password;
+        var ok = _vm.SaveSecurityQuestion(question, answer, out var msg);
+        if (!ok)
+        {
+            MessageBox.Show(msg, "AS App Lock", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        SecurityAnswerSettingBox.Clear();
+        UpdateSecurityQuestionStatusLabel();
+    }
+
     private void RegenerateRecovery_Click(object sender, RoutedEventArgs e)
     {
         var code = _vm.RegenerateRecoveryCode();
@@ -528,10 +598,19 @@ public partial class MainWindow : Window
                 AllowWindowsHello = _vm.Settings.IsWindowsHelloEnabled,
                 AllowPasswordFallback = _vm.Settings.IsPasswordFallbackEnabled && _vm.HasPasswordConfigured,
                 HasRecoveryKey = _vm.HasRecoveryCodeConfigured,
+                SecurityQuestion = _vm.SecurityQuestionText,
+                HasSecurityQuestion = _vm.HasSecurityQuestionConfigured,
                 VerifyPin = _vm.Persistence.VerifyPin,
                 VerifyPassword = _vm.Persistence.VerifyPassword,
                 VerifyRecoveryCode = _vm.Persistence.VerifyRecoveryCode,
+                VerifySecurityAnswer = _vm.Persistence.VerifySecurityAnswer,
+                ResetCredentials = (newPin, newPwd, source) =>
+                {
+                    var ok = _vm.TryResetCredentials(newPin, newPwd, source, out var msg);
+                    return (ok, msg);
+                },
                 GetLockoutSecondsRemaining = _vm.GetLockoutSecondsRemaining,
+                BlockProcessInBackground = false,
                 OnFailedAttempt = (n, r) => _vm.RecordFailedAttempt(n, r),
                 OnUnlocked = method =>
                 {
@@ -539,9 +618,10 @@ public partial class MainWindow : Window
                     _vm.LogActivity($"Test Unlock: {app.Name}", $"Verified via {method}", "UNLOCKED", "#10B981", "\uE73E");
                     ShowToast($"Verified {app.Name} via {method}");
                 }
-            })
-            { Owner = this };
+            });
             lockWin.ShowDialog();
+            UpdateAuthSummary();
+            UpdateSecurityQuestionStatusLabel();
         }
     }
 

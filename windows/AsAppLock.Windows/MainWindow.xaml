@@ -510,6 +510,33 @@
                         </Grid>
 
                         <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,16,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Security Question &amp; Answer (Forgot Password Recovery)" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
+                                <TextBlock Text="Answer this question on the lock screen to verify your identity and reset your PIN or password. Answers are hashed with PBKDF2-SHA256."
+                                           FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,3,0,12" TextWrapping="Wrap" />
+
+                                <TextBlock Text="Security Question" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="SecurityQuestionCombo"
+                                          IsEditable="True"
+                                          ItemsSource="{Binding SecurityQuestionPresets}"
+                                          Text="{Binding SecurityQuestionText, Mode=TwoWay}"
+                                          FontSize="13.5"
+                                          Padding="10,7"
+                                          Margin="0,0,0,10" />
+
+                                <TextBlock Text="Security Answer" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,4" />
+                                <Border CornerRadius="10" Background="{DynamicResource InputBackgroundBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" Padding="10,6" Margin="0,0,0,12">
+                                    <PasswordBox x:Name="SecurityAnswerSettingBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource PrimaryTextBrush}" FontSize="14" />
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Save Security Question" Style="{StaticResource PrimaryGradientButtonStyle}" Click="SaveSecurityQuestion_Click" />
+                                    <TextBlock x:Name="SecurityQuestionStatusText" FontSize="12" Foreground="{StaticResource SuccessBrush}" VerticalAlignment="Center" Margin="14,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="20" Margin="0,16,0,0">
                             <Grid>
                                 <StackPanel>
                                     <TextBlock Text="Auto-Lock Timing" FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
@@ -654,6 +681,19 @@
                     <TextBlock Text="Optional Master Password" FontSize="12" Foreground="#CBD5E1" Margin="0,12,0,4" />
                     <Border CornerRadius="10" Background="#0F1630" BorderBrush="#2D396B" BorderThickness="1" Padding="10,7">
                         <PasswordBox x:Name="SetupPasswordBox" Background="Transparent" BorderThickness="0" Foreground="White" FontSize="14" />
+                    </Border>
+
+                    <TextBlock Text="Security Question (for Forgot PIN / Password)" FontSize="12" Foreground="#CBD5E1" Margin="0,12,0,4" />
+                    <ComboBox x:Name="SetupSecurityQuestionCombo"
+                              IsEditable="True"
+                              ItemsSource="{Binding SecurityQuestionPresets}"
+                              SelectedIndex="0"
+                              FontSize="12.5"
+                              Padding="8,5" />
+
+                    <TextBlock Text="Security Answer" FontSize="12" Foreground="#CBD5E1" Margin="0,10,0,4" />
+                    <Border CornerRadius="10" Background="#0F1630" BorderBrush="#2D396B" BorderThickness="1" Padding="10,7">
+                        <PasswordBox x:Name="SetupSecurityAnswerBox" Background="Transparent" BorderThickness="0" Foreground="White" FontSize="14" />
                     </Border>
 
                     <TextBlock x:Name="SetupErrorText" FontSize="12" Foreground="#F43F5E" Margin="0,10,0,0" Visibility="Collapsed" TextWrapping="Wrap" />

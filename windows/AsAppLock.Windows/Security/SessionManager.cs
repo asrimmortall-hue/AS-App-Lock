@@ -152,6 +152,17 @@ public sealed class SessionManager
             _backgroundedAt.TryRemove(processName, out _);
             if (string.Equals(_showingLockForProcess, processName, StringComparison.OrdinalIgnoreCase))
                 _showingLockForProcess = null;
+            if (string.Equals(_currentProcess, processName, StringComparison.OrdinalIgnoreCase))
+                _currentProcess = null;
+        }
+    }
+
+    public void ResetCurrentProcess()
+    {
+        lock (_stateLock)
+        {
+            _currentProcess = null;
+            _showingLockForProcess = null;
         }
     }
 

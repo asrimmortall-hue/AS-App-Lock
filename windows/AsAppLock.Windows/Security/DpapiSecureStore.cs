@@ -163,7 +163,13 @@ public static class DpapiSecureStore
             Directory.CreateDirectory(dir);
 
         var encrypted = ProtectBytes(Encoding.UTF8.GetBytes(utf8Content));
-        File.WriteAllBytes(path, encrypted);
+        var tempPath = $"{path}.tmp";
+        using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            fs.Write(encrypted, 0, encrypted.Length);
+            fs.Flush(flushToDisk: true);
+        }
+        File.Move(tempPath, path, overwrite: true);
     }
 
     public static string? ReadProtectedFile(string path)

@@ -8,7 +8,8 @@ namespace AsAppLock.Windows.Services;
 /// <summary>
 /// Real Windows 10/11 foreground application monitor using supported Win32 APIs:
 /// - SetWinEventHook (EVENT_SYSTEM_FOREGROUND) for instant detection
-/// - Lightweight DispatcherTimer safety check (600 ms) for edge cases
+/// - Lightweight DispatcherTimer safety check (400 ms) for already-open or newly focused windows
+/// - Multi-window enumeration so ALL windows of a protected process are minimized while locked
 /// - SystemEvents.SessionSwitch for Win+L lock detection
 ///
 /// Privacy guarantee:
@@ -21,6 +22,7 @@ public sealed class ForegroundAppMonitor : IDisposable
     private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     private const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
     private const int SW_MINIMIZE = 6;
+    private const int SW_FORCEMINIMIZE = 11;
     private const int SW_RESTORE = 9;
 
     private delegate void WinEventDelegate(
@@ -31,6 +33,8 @@ public sealed class ForegroundAppMonitor : IDisposable
         int idChild,
         uint dwEventThread,
         uint dwmsEventTime);
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetWinEventHook(
@@ -46,6 +50,12 @@ public sealed class ForegroundAppMonitor : IDisposable
     private static extern bool UnhookWinEvent(IntPtr hWinEventHook);
 
     [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
@@ -55,7 +65,13 @@ public sealed class ForegroundAppMonitor : IDisposable
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     [DllImport("user32.dll")]
+    private static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
 
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hWnd);
@@ -73,7 +89,7 @@ public sealed class ForegroundAppMonitor : IDisposable
     public ForegroundAppMonitor()
     {
         _hookDelegate = OnWinEvent;
-        _fallbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        _fallbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _fallbackTimer.Tick += (_, _) => InspectWindow(GetForegroundWindow());
     }
 
@@ -110,6 +126,15 @@ public sealed class ForegroundAppMonitor : IDisposable
         IsRunning = false;
     }
 
+    public static string NormalizeProcessName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return string.Empty;
+        var clean = name.Trim();
+        if (clean.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            clean = clean[..^4];
+        return clean;
+    }
+
     private void OnWinEvent(
         IntPtr hWinEventHook,
         uint eventType,
@@ -133,7 +158,7 @@ public sealed class ForegroundAppMonitor : IDisposable
             if (pid == 0 || pid == (uint)Environment.ProcessId) return;
 
             using var proc = Process.GetProcessById((int)pid);
-            var procName = proc.ProcessName;
+            var procName = NormalizeProcessName(proc.ProcessName);
             if (string.IsNullOrWhiteSpace(procName)) return;
 
             // Ignore transient shell/lock hosts so we never trap the user
@@ -157,22 +182,79 @@ public sealed class ForegroundAppMonitor : IDisposable
     private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
     {
         if (e.Reason == SessionSwitchReason.SessionLock)
-        {
             WindowsSessionLocked?.Invoke();
+    }
+
+    /// <summary>
+    /// Finds and minimizes ALL visible windows belonging to [processName], returning their handles
+    /// so they can be cleanly restored after successful authentication.
+    /// </summary>
+    public static List<IntPtr> MinimizeAllWindowsForProcess(string processName)
+    {
+        var normalized = NormalizeProcessName(processName);
+        var handles = new List<IntPtr>();
+        if (string.IsNullOrEmpty(normalized)) return handles;
+
+        var targetPids = new HashSet<uint>();
+        foreach (var proc in Process.GetProcessesByName(normalized))
+        {
+            using (proc)
+            {
+                if (proc.Id != Environment.ProcessId)
+                    targetPids.Add((uint)proc.Id);
+            }
         }
+
+        if (targetPids.Count == 0) return handles;
+
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd)) return true;
+            GetWindowThreadProcessId(hwnd, out var pid);
+            if (!targetPids.Contains(pid)) return true;
+
+            handles.Add(hwnd);
+            if (!IsIconic(hwnd))
+            {
+                ShowWindowAsync(hwnd, SW_MINIMIZE);
+                ShowWindow(hwnd, SW_FORCEMINIMIZE);
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        return handles;
     }
 
     public static void MinimizeWindow(IntPtr hwnd)
     {
-        if (hwnd != IntPtr.Zero)
-            ShowWindow(hwnd, SW_MINIMIZE);
+        if (hwnd == IntPtr.Zero) return;
+        ShowWindowAsync(hwnd, SW_MINIMIZE);
+        ShowWindow(hwnd, SW_FORCEMINIMIZE);
     }
 
-    public static void RestoreAndFocusWindow(IntPtr hwnd)
+    public static void RestoreAndFocusWindows(IEnumerable<IntPtr> handles, IntPtr primaryHwnd)
+    {
+        var restored = new HashSet<IntPtr>();
+        foreach (var hwnd in handles)
+        {
+            if (hwnd == IntPtr.Zero || !restored.Add(hwnd)) continue;
+            if (IsIconic(hwnd))
+                ShowWindow(hwnd, SW_RESTORE);
+        }
+
+        if (primaryHwnd != IntPtr.Zero)
+        {
+            if (IsIconic(primaryHwnd))
+                ShowWindow(primaryHwnd, SW_RESTORE);
+            BringWindowToTop(primaryHwnd);
+            SetForegroundWindow(primaryHwnd);
+        }
+    }
+
+    public static void ForceWindowToFront(IntPtr hwnd)
     {
         if (hwnd == IntPtr.Zero) return;
-        if (IsIconic(hwnd))
-            ShowWindow(hwnd, SW_RESTORE);
+        BringWindowToTop(hwnd);
         SetForegroundWindow(hwnd);
     }
 

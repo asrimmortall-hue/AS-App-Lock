@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -87,12 +88,14 @@ fun SettingsScreen(
     onSelectLockTheme: (LockThemeStyle) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleLockSelfApp: (Boolean) -> Unit,
-    onRegenerateRecoveryCode: (onResult: (String) -> Unit) -> Unit
+    onRegenerateRecoveryCode: (onResult: (String) -> Unit) -> Unit,
+    onSaveSecurityQuestion: (question: String, answer: String, onResult: (Result<Unit>) -> Unit) -> Unit = { _, _, cb -> cb(Result.success(Unit)) }
 ) {
     var showAutoLockDialog by remember { mutableStateOf(false) }
     var showLockThemeDialog by remember { mutableStateOf(false) }
     var showThemeModeDialog by remember { mutableStateOf(false) }
     var showThresholdDialog by remember { mutableStateOf(false) }
+    var showSecurityQuestionDialog by remember { mutableStateOf(false) }
     var generatedRecoveryCode by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -158,6 +161,18 @@ fun SettingsScreen(
                                 "Not set • Generate one for Forgot PIN recovery"
                             },
                             onClick = { onRegenerateRecoveryCode { generatedRecoveryCode = it } }
+                        )
+                        SettingsDivider()
+                        SettingsActionRow(
+                            icon = Icons.Rounded.Security,
+                            accent = Color(0xFF38BDF8),
+                            title = "Security Question",
+                            subtitle = if (settings.hasSecurityQuestion) {
+                                settings.securityQuestion
+                            } else {
+                                "Not configured • Tap to set question & answer"
+                            },
+                            onClick = { showSecurityQuestionDialog = true }
                         )
                     }
                 }
@@ -352,6 +367,53 @@ fun SettingsScreen(
         RecoveryKeyRevealDialog(
             code = code,
             onConfirmSaved = { generatedRecoveryCode = null }
+        )
+    }
+
+    if (showSecurityQuestionDialog) {
+        var question by remember { mutableStateOf(settings.securityQuestion.ifBlank { "What was the name of your first pet?" }) }
+        var answer by remember { mutableStateOf("") }
+        var error by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showSecurityQuestionDialog = false },
+            title = { Text("Security Question", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Your answer is salted and hashed with PBKDF2-SHA256 for Forgot PIN recovery.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = question,
+                        onValueChange = { question = it; error = null },
+                        label = { Text("Security Question") },
+                        singleLine = false
+                    )
+                    OutlinedTextField(
+                        value = answer,
+                        onValueChange = { answer = it; error = null },
+                        label = { Text("Answer") },
+                        singleLine = true,
+                        isError = error != null,
+                        supportingText = error?.let { msg -> { Text(msg) } }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSaveSecurityQuestion(question, answer) { result ->
+                        result.onSuccess {
+                            showSecurityQuestionDialog = false
+                        }.onFailure {
+                            error = it.message ?: "Could not save security question"
+                        }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSecurityQuestionDialog = false }) { Text("Cancel") }
+            }
         )
     }
 }

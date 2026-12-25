@@ -100,11 +100,15 @@ fun LockScreenContent(
     onDigit: (String) -> Unit,
     onBackspace: () -> Unit,
     onBiometricClick: () -> Unit,
-    onVerifyRecoveryCode: (String, onResult: (Boolean) -> Unit) -> Unit
+    onVerifyRecoveryCode: (String, onResult: (Boolean) -> Unit) -> Unit,
+    securityQuestion: String = "",
+    hasSecurityQuestion: Boolean = false,
+    onVerifySecurityAnswer: (String, onResult: (Boolean) -> Unit) -> Unit = { _, cb -> cb(false) }
 ) {
     val palette = remember(lockThemeStyle) { lockThemeStyle.palette() }
     val shakeOffset = remember { Animatable(0f) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
+    var showSecurityQuestionDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(errorShakeTrigger) {
         if (errorShakeTrigger > 0) {
@@ -277,8 +281,11 @@ fun LockScreenContent(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                if (hasRecoveryCode) {
-                    TextButton(onClick = { showRecoveryDialog = true }) {
+                if (hasSecurityQuestion || hasRecoveryCode) {
+                    TextButton(onClick = {
+                        if (hasSecurityQuestion) showSecurityQuestionDialog = true
+                        else showRecoveryDialog = true
+                    }) {
                         Text(
                             text = "Forgot PIN?",
                             style = MaterialTheme.typography.labelLarge,
@@ -302,6 +309,68 @@ fun LockScreenContent(
             onVerify = onVerifyRecoveryCode
         )
     }
+
+    if (showSecurityQuestionDialog) {
+        SecurityQuestionVerifyDialog(
+            question = securityQuestion,
+            hasRecoveryCodeFallback = hasRecoveryCode,
+            onSwitchToRecoveryKey = {
+                showSecurityQuestionDialog = false
+                showRecoveryDialog = true
+            },
+            onDismiss = { showSecurityQuestionDialog = false },
+            onVerify = onVerifySecurityAnswer
+        )
+    }
+}
+
+@Composable
+private fun SecurityQuestionVerifyDialog(
+    question: String,
+    hasRecoveryCodeFallback: Boolean,
+    onSwitchToRecoveryKey: () -> Unit,
+    onDismiss: () -> Unit,
+    onVerify: (String, onResult: (Boolean) -> Unit) -> Unit
+) {
+    var answer by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = SoftPurple) },
+        title = { Text("Security Question", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(text = question, style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = answer,
+                    onValueChange = {
+                        answer = it
+                        error = null
+                    },
+                    singleLine = true,
+                    label = { Text("Your Answer") },
+                    isError = error != null,
+                    supportingText = error?.let { msg -> { Text(msg) } }
+                )
+                if (hasRecoveryCodeFallback) {
+                    TextButton(onClick = onSwitchToRecoveryKey) {
+                        Text("Use Recovery Key instead")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onVerify(answer) { ok ->
+                    if (ok) onDismiss() else error = "Incorrect answer. Please try again."
+                }
+            }) { Text("Verify") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

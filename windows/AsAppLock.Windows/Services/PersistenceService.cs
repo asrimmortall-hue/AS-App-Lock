@@ -25,6 +25,7 @@ public sealed class PersistedState
     public int FailedAttemptLimit { get; set; } = 3;
     public int FailedAttempts { get; set; }
     public long LockoutUntilUnixMs { get; set; }
+    public string SecurityQuestion { get; set; } = string.Empty;
     public List<PersistedProtectedApp> ProtectedApps { get; set; } = [];
 }
 
@@ -38,6 +39,7 @@ public sealed class PersistenceService
     private const string CredPin = "ASAppLock:PIN_HASH";
     private const string CredPassword = "ASAppLock:PASSWORD_HASH";
     private const string CredRecovery = "ASAppLock:RECOVERY_HASH";
+    private const string CredSecurityAnswer = "ASAppLock:SECURITY_ANSWER_HASH";
     private const int MaxActivityEntries = 500;
 
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = false };
@@ -104,6 +106,27 @@ public sealed class PersistenceService
     public bool HasPinConfigured() => !string.IsNullOrEmpty(DpapiSecureStore.ReadCredential(CredPin));
     public bool HasPasswordConfigured() => !string.IsNullOrEmpty(DpapiSecureStore.ReadCredential(CredPassword));
     public bool HasRecoveryCodeConfigured() => !string.IsNullOrEmpty(DpapiSecureStore.ReadCredential(CredRecovery));
+    public bool HasSecurityAnswerConfigured() => !string.IsNullOrEmpty(DpapiSecureStore.ReadCredential(CredSecurityAnswer));
+
+    public void SaveSecurityAnswer(string answer)
+    {
+        var normalized = NormalizeSecurityAnswer(answer);
+        var hashed = PinCrypto.HashSecret(normalized);
+        SaveHashedCredential(CredSecurityAnswer, hashed);
+    }
+
+    public bool VerifySecurityAnswer(string answer)
+    {
+        var normalized = NormalizeSecurityAnswer(answer);
+        if (string.IsNullOrEmpty(normalized)) return false;
+        return VerifyHashedCredential(CredSecurityAnswer, normalized);
+    }
+
+    public static string NormalizeSecurityAnswer(string input)
+    {
+        var parts = input.Trim().ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(" ", parts);
+    }
 
     public void SavePin(string pin)
     {

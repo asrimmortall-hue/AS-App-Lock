@@ -70,7 +70,10 @@ class SecurePreferencesStore(context: Context) {
             lockScreenTheme = LockThemeStyle.entries.find { it.name == lockThemeName } ?: LockThemeStyle.COSMIC_PURPLE,
             themeMode = ThemeMode.entries.find { it.name == themeModeName } ?: ThemeMode.DARK,
             lockSelfAppEnabled = prefs.getBoolean(KEY_LOCK_SELF_APP, true),
-            hasRecoveryCode = !prefs.getString(KEY_RECOVERY_HASH, null).isNullOrEmpty()
+            hasRecoveryCode = !prefs.getString(KEY_RECOVERY_HASH, null).isNullOrEmpty(),
+            securityQuestion = prefs.getString(KEY_SECURITY_QUESTION, "").orEmpty(),
+            hasSecurityQuestion = !prefs.getString(KEY_SECURITY_QUESTION, null).isNullOrBlank() &&
+                !prefs.getString(KEY_SECURITY_ANSWER_HASH, null).isNullOrEmpty()
         )
     }
 
@@ -100,6 +103,18 @@ class SecurePreferencesStore(context: Context) {
 
     fun getRecoveryHash(): String = prefs.getString(KEY_RECOVERY_HASH, "") ?: ""
     fun getRecoverySalt(): String = prefs.getString(KEY_RECOVERY_SALT, "") ?: ""
+
+    fun saveSecurityQuestion(question: String, answerHashBase64: String, answerSaltBase64: String) {
+        prefs.edit()
+            .putString(KEY_SECURITY_QUESTION, question.trim())
+            .putString(KEY_SECURITY_ANSWER_HASH, answerHashBase64)
+            .putString(KEY_SECURITY_ANSWER_SALT, answerSaltBase64)
+            .apply()
+        refresh()
+    }
+
+    fun getSecurityAnswerHash(): String = prefs.getString(KEY_SECURITY_ANSWER_HASH, "") ?: ""
+    fun getSecurityAnswerSalt(): String = prefs.getString(KEY_SECURITY_ANSWER_SALT, "") ?: ""
 
     fun getLockoutUntilMillis(): Long = prefs.getLong(KEY_LOCKOUT_UNTIL, 0L)
     fun setLockoutUntilMillis(timestamp: Long) {
@@ -184,6 +199,9 @@ class SecurePreferencesStore(context: Context) {
         private const val KEY_PIN_LENGTH = "pin_length"
         private const val KEY_RECOVERY_HASH = "recovery_hash"
         private const val KEY_RECOVERY_SALT = "recovery_salt"
+        private const val KEY_SECURITY_QUESTION = "security_question"
+        private const val KEY_SECURITY_ANSWER_HASH = "security_answer_hash"
+        private const val KEY_SECURITY_ANSWER_SALT = "security_answer_salt"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_AUTO_LOCK_MODE = "auto_lock_mode"
         private const val KEY_INTRUDER_ALERT_ENABLED = "intruder_alert_enabled"

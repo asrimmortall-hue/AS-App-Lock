@@ -133,6 +133,17 @@ class LockActivity : FragmentActivity() {
                                 completeUnlock()
                             }
                         }
+                    },
+                    securityQuestion = settings.securityQuestion,
+                    hasSecurityQuestion = settings.hasSecurityQuestion,
+                    onVerifySecurityAnswer = { answer, onResult ->
+                        lifecycleScope.launch {
+                            val valid = app.container.repository.verifySecurityAnswer(answer)
+                            onResult(valid)
+                            if (valid) {
+                                completeUnlock()
+                            }
+                        }
                     }
                 )
             }

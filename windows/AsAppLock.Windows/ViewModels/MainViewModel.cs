@@ -16,7 +16,16 @@ public sealed class MainViewModel : ObservableObject
     private string _windowsHelloStatus = "Checking Windows Hello…";
     private bool _hasPasswordConfigured;
     private bool _hasRecoveryCodeConfigured;
+    private bool _hasSecurityQuestionConfigured;
+    private string _securityQuestionText = string.Empty;
     private string _statusToast = string.Empty;
+
+    /// <summary>
+    /// Canonical single source of truth for protected apps, loaded synchronously from DPAPI
+    /// state.dat so async scanning or screen navigation can NEVER wipe or revert lock states.
+    /// </summary>
+    private readonly Dictionary<string, PersistedProtectedApp> _protectedMap =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public PersistenceService Persistence { get; }
     public SessionManager Sessions { get; } = new();
@@ -28,6 +37,16 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<ActivityEntry> ActivityHistory { get; } = [];
 
     public AppLockPreviewSettings Settings { get; } = new();
+
+    public string[] SecurityQuestionPresets { get; } =
+    [
+        "What was the name of your first pet?",
+        "What city were you born in?",
+        "What was the name of your first school?",
+        "What is your favorite childhood movie or book?",
+        "What was your first car or bike?",
+        "What is your mother's maiden name?"
+    ];
 
     public string[] AutoLockOptions { get; } =
         ["Immediately", "After 1 minute", "After 5 minutes", "After 30 minutes", "When Windows locks"];
@@ -65,7 +84,7 @@ public sealed class MainViewModel : ObservableObject
         NavPage.Dashboard => "Windows 10 & 11 Protection Engine • DPAPI + Credential Manager",
         NavPage.MyApps => "Select installed desktop applications to lock",
         NavPage.ProtectedApps => "Applications guarded by PIN, Password & Windows Hello",
-        NavPage.Security => "Manage credentials, Windows Hello & auto-lock timing",
+        NavPage.Security => "Manage credentials, Security Question, Windows Hello & auto-lock",
         NavPage.Settings => "Appearance, startup registration, system tray & alerts",
         NavPage.ActivityHistory => "Encrypted persistent audit log stored locally via DPAPI",
         _ => string.Empty
@@ -127,10 +146,22 @@ public sealed class MainViewModel : ObservableObject
         set => SetField(ref _hasRecoveryCodeConfigured, value);
     }
 
+    public bool HasSecurityQuestionConfigured
+    {
+        get => _hasSecurityQuestionConfigured;
+        set => SetField(ref _hasSecurityQuestionConfigured, value);
+    }
+
+    public string SecurityQuestionText
+    {
+        get => _securityQuestionText;
+        set => SetField(ref _securityQuestionText, value);
+    }
+
     public bool NeedsInitialSetup => !State.IsOnboardingComplete || !Persistence.HasPinConfigured();
 
     public int TotalAppsCount => AllApps.Count;
-    public int ProtectedAppsCount => ProtectedApps.Count;
+    public int ProtectedAppsCount => _protectedMap.Count;
     public int ActivityCount => ActivityHistory.Count;
 
     public string StatusToast
@@ -143,6 +174,17 @@ public sealed class MainViewModel : ObservableObject
     {
         Persistence = persistence ?? new PersistenceService();
         State = Persistence.LoadState();
+
+        // Populate canonical protected map synchronously BEFORE any async scan or UI binding
+        foreach (var saved in State.ProtectedApps)
+        {
+            var key = ForegroundAppMonitor.NormalizeProcessName(saved.ProcessName);
+            if (!string.IsNullOrEmpty(key))
+            {
+                _protectedMap[key] = saved with { ProcessName = key };
+            }
+        }
+
         ApplyPersistedStateToSettings();
         RefreshCredentialFlags();
 
@@ -150,6 +192,7 @@ public sealed class MainViewModel : ObservableObject
         foreach (var entry in savedHistory)
             ActivityHistory.Add(entry);
         OnPropertyChanged(nameof(ActivityCount));
+        OnPropertyChanged(nameof(ProtectedAppsCount));
     }
 
     private void ApplyPersistedStateToSettings()
@@ -167,6 +210,7 @@ public sealed class MainViewModel : ObservableObject
         Settings.LockScreenTheme = State.LockScreenTheme;
         Settings.PinLength = State.PinLength == 6 ? 6 : 4;
         Settings.FailedAttemptLimit = Math.Clamp(State.FailedAttemptLimit, 1, 10);
+        SecurityQuestionText = State.SecurityQuestion;
     }
 
     public void SaveSettings()
@@ -184,8 +228,11 @@ public sealed class MainViewModel : ObservableObject
         State.LockScreenTheme = Settings.LockScreenTheme;
         State.PinLength = Settings.PinLength == 6 ? 6 : 4;
         State.FailedAttemptLimit = Math.Clamp(Settings.FailedAttemptLimit, 1, 10);
-        State.ProtectedApps = ProtectedApps
-            .Select(a => new PersistedProtectedApp(a.Name, a.ProcessName, a.ExecutablePath, a.Publisher, a.Category))
+        State.SecurityQuestion = SecurityQuestionText;
+
+        // ALWAYS persist from canonical _protectedMap — NEVER from a partially loaded UI collection
+        State.ProtectedApps = _protectedMap.Values
+            .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         Persistence.SaveState(State);
@@ -195,6 +242,9 @@ public sealed class MainViewModel : ObservableObject
     {
         HasPasswordConfigured = Persistence.HasPasswordConfigured();
         HasRecoveryCodeConfigured = Persistence.HasRecoveryCodeConfigured();
+        HasSecurityQuestionConfigured = !string.IsNullOrWhiteSpace(State.SecurityQuestion) &&
+                                        Persistence.HasSecurityAnswerConfigured();
+        SecurityQuestionText = State.SecurityQuestion;
         OnPropertyChanged(nameof(NeedsInitialSetup));
     }
 
@@ -209,50 +259,68 @@ public sealed class MainViewModel : ObservableObject
     public async Task LoadInstalledAppsAsync()
     {
         IsLoadingApps = true;
-        var protectedKeys = new HashSet<string>(
-            State.ProtectedApps.Select(p => p.ProcessName),
-            StringComparer.OrdinalIgnoreCase);
-
         var apps = await Task.Run(WindowsAppScanner.ScanInstalledApps);
 
         AllApps.Clear();
-        ProtectedApps.Clear();
-
         foreach (var app in apps)
         {
-            if (protectedKeys.Contains(app.ProcessName))
-            {
-                app.IsProtected = true;
-                ProtectedApps.Add(app);
-            }
+            var key = ForegroundAppMonitor.NormalizeProcessName(app.ProcessName);
+            app.IsProtected = _protectedMap.ContainsKey(key);
             AllApps.Add(app);
         }
 
-        // Preserve any previously protected apps that might not appear in the 80-app registry slice
-        foreach (var saved in State.ProtectedApps)
+        // Preserve any protected apps that might not be in the scanned 80-app list
+        foreach (var saved in _protectedMap.Values)
         {
-            if (AllApps.Any(a => a.ProcessName.Equals(saved.ProcessName, StringComparison.OrdinalIgnoreCase)))
+            var key = ForegroundAppMonitor.NormalizeProcessName(saved.ProcessName);
+            if (AllApps.Any(a => ForegroundAppMonitor.NormalizeProcessName(a.ProcessName)
+                .Equals(key, StringComparison.OrdinalIgnoreCase)))
+            {
                 continue;
+            }
 
-            var extra = new WindowsAppInfo
+            AllApps.Add(new WindowsAppInfo
             {
                 Name = saved.Name,
-                ProcessName = saved.ProcessName,
+                ProcessName = key,
                 ExecutablePath = saved.ExecutablePath,
                 Publisher = saved.Publisher,
                 Category = saved.Category,
                 IsProtected = true
-            };
-            AllApps.Add(extra);
-            ProtectedApps.Add(extra);
+            });
+        }
+
+        SyncAllViews();
+        IsLoadingApps = false;
+    }
+
+    /// <summary>
+    /// Synchronizes every view's ObservableCollection and IsProtected flag
+    /// strictly from the canonical _protectedMap so all tabs always reflect identical state.
+    /// </summary>
+    public void SyncAllViews()
+    {
+        ProtectedApps.Clear();
+        foreach (var app in AllApps)
+        {
+            var key = ForegroundAppMonitor.NormalizeProcessName(app.ProcessName);
+            var isLocked = _protectedMap.ContainsKey(key);
+            if (app.IsProtected != isLocked)
+                app.IsProtected = isLocked;
+            if (isLocked)
+                ProtectedApps.Add(app);
         }
 
         ApplyFilter();
         NotifyCounts();
-        IsLoadingApps = false;
     }
 
-    public string CompleteOnboarding(string pin, string? optionalPassword, bool enableHello)
+    public string CompleteOnboarding(
+        string pin,
+        string? optionalPassword,
+        bool enableHello,
+        string? securityQuestion = null,
+        string? securityAnswer = null)
     {
         Persistence.SavePin(pin);
         Settings.PinLength = pin.Length;
@@ -266,6 +334,12 @@ public sealed class MainViewModel : ObservableObject
         else
         {
             Settings.IsPasswordFallbackEnabled = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(securityQuestion) && !string.IsNullOrWhiteSpace(securityAnswer))
+        {
+            SecurityQuestionText = securityQuestion.Trim();
+            Persistence.SaveSecurityAnswer(securityAnswer);
         }
 
         var recoveryCode = Persistence.GenerateAndSaveRecoveryCode();
@@ -283,37 +357,64 @@ public sealed class MainViewModel : ObservableObject
         return recoveryCode;
     }
 
-    public bool IsProcessProtected(string processName) =>
-        ProtectedApps.Any(a => a.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
+    public bool IsProcessProtected(string processName)
+    {
+        var key = ForegroundAppMonitor.NormalizeProcessName(processName);
+        return !string.IsNullOrEmpty(key) && _protectedMap.ContainsKey(key);
+    }
 
-    public WindowsAppInfo? FindAppByProcess(string processName) =>
-        AllApps.FirstOrDefault(a => a.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase));
+    public WindowsAppInfo? FindAppByProcess(string processName)
+    {
+        var key = ForegroundAppMonitor.NormalizeProcessName(processName);
+        return AllApps.FirstOrDefault(a =>
+            ForegroundAppMonitor.NormalizeProcessName(a.ProcessName)
+                .Equals(key, StringComparison.OrdinalIgnoreCase));
+    }
 
     public void ToggleAppProtection(WindowsAppInfo app)
     {
-        app.IsProtected = !app.IsProtected;
-        SyncProtectedList(app);
-        SaveSettings();
-
-        if (!app.IsProtected)
-            Sessions.ClearSession(app.ProcessName);
-
-        LogActivity(
-            app.IsProtected ? $"Protected {app.Name}" : $"Unlocked {app.Name}",
-            app.IsProtected
-                ? $"Guarding {app.ProcessName}.exe via foreground monitor"
-                : $"Removed protection from {app.ProcessName}.exe",
-            app.IsProtected ? "LOCKED" : "UNLOCKED",
-            app.IsProtected ? "#7C3AED" : "#94A3B8",
-            app.IsProtected ? "\uE72E" : "\uE785");
-
-        ShowToast(app.IsProtected ? $"{app.Name} is now protected" : $"{app.Name} unlocked");
+        var key = ForegroundAppMonitor.NormalizeProcessName(app.ProcessName);
+        var willProtect = !_protectedMap.ContainsKey(key);
+        SetAppProtection(app, willProtect);
     }
 
     public void SetAppProtection(WindowsAppInfo app, bool protect)
     {
-        if (app.IsProtected == protect) return;
-        ToggleAppProtection(app);
+        var key = ForegroundAppMonitor.NormalizeProcessName(app.ProcessName);
+        if (string.IsNullOrEmpty(key)) return;
+
+        var currentlyProtected = _protectedMap.ContainsKey(key);
+        if (currentlyProtected == protect)
+        {
+            // Still ensure UI flag matches canonical state
+            if (app.IsProtected != protect) app.IsProtected = protect;
+            return;
+        }
+
+        if (protect)
+        {
+            _protectedMap[key] = new PersistedProtectedApp(
+                app.Name, key, app.ExecutablePath, app.Publisher, app.Category);
+        }
+        else
+        {
+            _protectedMap.Remove(key);
+            Sessions.ClearSession(key);
+        }
+
+        SaveSettings();
+        SyncAllViews();
+
+        LogActivity(
+            protect ? $"Protected {app.Name}" : $"Unlocked {app.Name}",
+            protect
+                ? $"Guarding {key}.exe permanently until explicitly unlocked"
+                : $"Removed protection from {key}.exe",
+            protect ? "LOCKED" : "UNLOCKED",
+            protect ? "#7C3AED" : "#94A3B8",
+            protect ? "\uE72E" : "\uE785");
+
+        ShowToast(protect ? $"{app.Name} is now protected" : $"{app.Name} unlocked");
     }
 
     public void ProtectAllFiltered()
@@ -321,17 +422,18 @@ public sealed class MainViewModel : ObservableObject
         var count = 0;
         foreach (var app in FilteredApps.ToList())
         {
-            if (!app.IsProtected)
+            var key = ForegroundAppMonitor.NormalizeProcessName(app.ProcessName);
+            if (!_protectedMap.ContainsKey(key))
             {
-                app.IsProtected = true;
-                SyncProtectedList(app);
+                _protectedMap[key] = new PersistedProtectedApp(
+                    app.Name, key, app.ExecutablePath, app.Publisher, app.Category);
                 count++;
             }
         }
         if (count > 0)
         {
             SaveSettings();
-            ApplyFilter();
+            SyncAllViews();
             LogActivity("Batch Protected Apps", $"Locked {count} applications", "BATCH", "#7C3AED", "\uE72E");
             ShowToast($"Protected {count} app(s)");
         }
@@ -339,14 +441,11 @@ public sealed class MainViewModel : ObservableObject
 
     public void UnlockAllProtected()
     {
-        var count = ProtectedApps.Count;
-        foreach (var app in AllApps)
-            app.IsProtected = false;
-        ProtectedApps.Clear();
+        var count = _protectedMap.Count;
+        _protectedMap.Clear();
         Sessions.ClearAll();
         SaveSettings();
-        ApplyFilter();
-        NotifyCounts();
+        SyncAllViews();
         if (count > 0)
         {
             LogActivity("Unlocked All Apps", $"Cleared protection from {count} app(s)", "BATCH", "#F59E0B", "\uE785");
@@ -361,29 +460,26 @@ public sealed class MainViewModel : ObservableObject
             message = "Current PIN is incorrect.";
             return false;
         }
-        if (newPin.Length is not (4 or 6) || !newPin.All(char.IsDigit))
-        {
-            message = "New PIN must be 4 or 6 numeric digits.";
+        return SaveNewPinInternal(newPin, "PIN Changed", out message);
+    }
+
+    public bool TryResetCredentials(string newPin, string? newPassword, string source, out string message)
+    {
+        if (!SaveNewPinInternal(newPin, $"Password/PIN Reset via {source}", out message))
             return false;
+
+        if (!string.IsNullOrWhiteSpace(newPassword))
+        {
+            Persistence.SavePassword(newPassword);
+            Settings.IsPasswordFallbackEnabled = true;
+            HasPasswordConfigured = true;
+            SaveSettings();
         }
-        Persistence.SavePin(newPin);
-        Settings.PinLength = newPin.Length;
-        State.FailedAttempts = 0;
-        State.LockoutUntilUnixMs = 0;
-        SaveSettings();
-        LogActivity("PIN Changed", $"Updated to {newPin.Length}-digit salted PBKDF2 hash", "SECURITY", "#A78BFA", "\uE72E");
-        message = $"PIN updated securely ({newPin.Length} digits).";
-        ShowToast(message);
         return true;
     }
 
-    public bool TryResetPinWithRecovery(string recoveryCode, string newPin, out string message)
+    private bool SaveNewPinInternal(string newPin, string logTitle, out string message)
     {
-        if (!Persistence.VerifyRecoveryCode(recoveryCode))
-        {
-            message = "Invalid recovery key.";
-            return false;
-        }
         if (newPin.Length is not (4 or 6) || !newPin.All(char.IsDigit))
         {
             message = "New PIN must be 4 or 6 numeric digits.";
@@ -393,8 +489,30 @@ public sealed class MainViewModel : ObservableObject
         Settings.PinLength = newPin.Length;
         ResetFailedAttempts();
         SaveSettings();
-        LogActivity("PIN Reset via Recovery Key", "Credentials reset securely", "SECURITY", "#F59E0B", "\uE8D7");
-        message = "PIN reset successfully.";
+        LogActivity(logTitle, $"Updated to {newPin.Length}-digit salted PBKDF2 hash", "SECURITY", "#A78BFA", "\uE72E");
+        message = $"Credentials updated securely ({newPin.Length}-digit PIN).";
+        ShowToast(message);
+        return true;
+    }
+
+    public bool SaveSecurityQuestion(string question, string answer, out string message)
+    {
+        if (string.IsNullOrWhiteSpace(question) || question.Trim().Length < 6)
+        {
+            message = "Please enter a valid security question.";
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(answer) || PersistenceService.NormalizeSecurityAnswer(answer).Length < 2)
+        {
+            message = "Security answer must be at least 2 characters.";
+            return false;
+        }
+        SecurityQuestionText = question.Trim();
+        Persistence.SaveSecurityAnswer(answer);
+        SaveSettings();
+        RefreshCredentialFlags();
+        LogActivity("Security Question Updated", "Hashed answer stored in Windows Credential Manager", "SECURITY", "#38BDF8", "\uE897");
+        message = "Security question and answer saved securely.";
         ShowToast(message);
         return true;
     }
@@ -443,18 +561,6 @@ public sealed class MainViewModel : ObservableObject
         State.FailedAttempts = 0;
         State.LockoutUntilUnixMs = 0;
         Persistence.SaveState(State);
-    }
-
-    private void SyncProtectedList(WindowsAppInfo app)
-    {
-        if (app.IsProtected && !ProtectedApps.Contains(app))
-            ProtectedApps.Insert(0, app);
-        else if (!app.IsProtected)
-            ProtectedApps.Remove(app);
-
-        NotifyCounts();
-        if (ActiveFilter is "Protected" or "Unprotected")
-            ApplyFilter();
     }
 
     public void ApplyFilter()

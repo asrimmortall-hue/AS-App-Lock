@@ -335,6 +335,22 @@ class MainActivity : FragmentActivity() {
                                         navController.navigate(NavRoutes.CHANGE_PIN)
                                     }
                                 }
+                            },
+                            securityQuestion = settings.securityQuestion,
+                            hasSecurityQuestion = settings.hasSecurityQuestion,
+                            onVerifySecurityAnswer = { answer, onResult ->
+                                scope.launch {
+                                    val valid = app.container.repository.verifySecurityAnswer(answer)
+                                    onResult(valid)
+                                    if (valid) {
+                                        app.container.repository.resetFailedAttempts()
+                                        app.container.sessionManager.markSelfAppUnlocked(true)
+                                        navController.navigate(NavRoutes.DASHBOARD) {
+                                            popUpTo(NavRoutes.SELF_LOCK) { inclusive = true }
+                                        }
+                                        navController.navigate(NavRoutes.CHANGE_PIN)
+                                    }
+                                }
                             }
                         )
                     }
@@ -445,6 +461,19 @@ class MainActivity : FragmentActivity() {
                                 scope.launch {
                                     val code = app.container.repository.generateAndStoreRecoveryCode()
                                     onResult(code)
+                                }
+                            },
+                            onSaveSecurityQuestion = { question, answer, onResult ->
+                                scope.launch {
+                                    val result = app.container.repository.saveSecurityQuestion(question, answer)
+                                    if (result.isSuccess) {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "Security question saved",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    onResult(result)
                                 }
                             }
                         )
