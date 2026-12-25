@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">AS App Lock</string>
+    <string name="accessibility_service_label">AS App Lock Monitor</string>
+    <string name="accessibility_service_description">Detects when you open a protected app so AS App Lock can display your PIN or biometric lock screen. AS App Lock does not read screen text, passwords, messages, or send data off your device.</string>
+    <string name="notification_listener_label">AS App Lock Privacy Shield</string>
+    <string name="monitor_channel_name">Protection Monitor</string>
+    <string name="monitor_channel_desc">Keeps AS App Lock protection active when Usage Access monitoring is enabled.</string>
+    <string name="alert_channel_name">Security Alerts</string>
+    <string name="alert_channel_desc">Alerts you about failed unlock attempts and newly locked apps.</string>
+    <string name="privacy_channel_name">Hidden App Notifications</string>
+    <string name="privacy_channel_desc">Shows privacy-redacted notifications for locked applications.</string>
+</resources>

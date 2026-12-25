@@ -1,0 +1,13 @@
+<resources>
+    <style name="Theme.AsAppLock" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/dark_navy</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.AsAppLock.Lock" parent="Theme.AsAppLock">
+        <item name="android:windowBackground">@color/dark_navy</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Activity</item>
+    </style>
+</resources>

@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AS App Lock — Windows Interactive Preview</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --asl-bg: #0b1026;
+      --asl-sidebar: #0e142e;
+      --asl-card: #121936;
+      --asl-card-hi: #1a2348;
+      --asl-border: #2d396b;
+      --asl-text: #f1f5f9;
+      --asl-muted: #94a3b8;
+      --asl-input: #0f1630;
+    }
+    body.asl-light {
+      --asl-bg: #f4f6fc;
+      --asl-sidebar: #ffffff;
+      --asl-card: #ffffff;
+      --asl-card-hi: #eef2ff;
+      --asl-border: #dde3f5;
+      --asl-text: #0f172a;
+      --asl-muted: #475569;
+      --asl-input: #f8fafc;
+    }
+    body {
+      background: var(--asl-bg);
+      color: var(--asl-text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    .asl-gradient { background: linear-gradient(135deg, #7c3aed, #3b82f6); }
+    .asl-hero { background: linear-gradient(135deg, #6d28d9, #2563eb); }
+    .asl-hero-paused { background: linear-gradient(135deg, #1f2937, #334155); }
+    .asl-surface { background: var(--asl-card); border: 1px solid var(--asl-border); }
+    .asl-surface-hi { background: var(--asl-card-hi); border: 1px solid var(--asl-border); }
+    .asl-sidebar { background: var(--asl-sidebar); border-color: var(--asl-border); }
+    .asl-input { background: var(--asl-input); border: 1px solid var(--asl-border); color: var(--asl-text); }
+    .asl-nav-active {
+      background: linear-gradient(90deg, rgba(124,58,237,0.30), rgba(59,130,246,0.14));
+      color: #ffffff;
+      border-left: 3px solid #3b82f6;
+    }
+    body.asl-light .asl-nav-active {
+      background: linear-gradient(90deg, rgba(124,58,237,0.16), rgba(59,130,246,0.10));
+      color: #4c1d95;
+      border-left: 3px solid #7c3aed;
+    }
+    .toggle {
+      position: relative; width: 44px; height: 24px; border-radius: 999px;
+      background: #334155; border: 1px solid #475569; cursor: pointer; transition: all 0.2s ease; flex-shrink: 0;
+    }
+    .toggle.on { background: linear-gradient(135deg, #7c3aed, #3b82f6); border-color: #a78bfa; }
+    .toggle::after {
+      content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+      border-radius: 999px; background: #ffffff; transition: transform 0.2s ease;
+    }
+    .toggle.on::after { transform: translateX(20px); }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-10px); }
+      40% { transform: translateX(10px); }
+      60% { transform: translateX(-7px); }
+      80% { transform: translateX(7px); }
+    }
+    .shake { animation: shake 0.35s ease; }
+  </style>
+</head>
+<body class="m-0 p-0 antialiased">
+  <div class="flex flex-col md:flex-row min-h-screen">
+    <!-- Sidebar -->
+    <aside class="asl-sidebar md:w-64 w-full border-b md:border-b-0 md:border-r p-4 flex flex-col justify-between shrink-0">
+      <div>
+        <div class="flex items-center gap-3 px-2 mb-6">
+          <div class="w-10 h-10 rounded-xl asl-gradient flex items-center justify-center shadow-lg shrink-0">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+          </div>
+          <div>
+            <div class="font-bold text-base leading-tight">AS App Lock</div>
+            <div class="text-xs text-violet-400 font-medium">Windows 10 &amp; 11 Preview</div>
+          </div>
+        </div>
+
+        <div class="text-xs font-bold uppercase tracking-wider px-2 mb-2" style="color:var(--asl-muted)">Workspace</div>
+        <nav id="sidebarNav" class="flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0">
+          <button data-page="dashboard" class="nav-btn asl-nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition text-left">
+            <span>🏠</span><span>Dashboard</span>
+          </button>
+          <button data-page="myapps" class="nav-btn flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition text-left" style="color:var(--asl-muted)">
+            <span class="flex items-center gap-2.5"><span>🧩</span><span>My Apps</span></span>
+            <span id="badgeTotal" class="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 font-semibold">10</span>
+          </button>
+          <button data-page="protected" class="nav-btn flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition text-left" style="color:var(--asl-muted)">
+            <span class="flex items-center gap-2.5"><span>🔒</span><span>Protected Apps</span></span>
+            <span id="badgeProtected" class="text-xs px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-400 font-semibold">3</span>
+          </button>
+          <button data-page="security" class="nav-btn flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition text-left" style="color:var(--asl-muted)">
+            <span>🛡️</span><span>Security</span>
+          </button>
+          <button data-page="settings" class="nav-btn flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition text-left" style="color:var(--asl-muted)">
+            <span>⚙️</span><span>Settings</span>
+          </button>
+          <button data-page="history" class="nav-btn flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition text-left" style="color:var(--asl-muted)">
+            <span>🕘</span><span>Activity History</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="hidden md:block mt-6 rounded-2xl p-3.5 border border-sky-400/30 bg-sky-500/10">
+        <div class="flex items-center gap-2 text-xs font-bold text-sky-400">
+          <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+          LIVE INTERACTIVE PREVIEW
+        </div>
+        <p class="text-xs mt-1.5 leading-relaxed" style="color:var(--asl-muted)">
+          Click through every tab, toggle apps, and test the lock screen. Full Windows locking engine activates after your approval.
+        </p>
+        <button id="sidebarLockBtn" class="mt-3 w-full asl-gradient text-white font-semibold text-xs py-2 rounded-xl hover:opacity-90 transition cursor-pointer">
+          Preview Lock Screen
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <main class="flex-1 flex flex-col min-w-0">
+      <!-- Top Bar -->
+      <header class="px-5 py-4 border-b flex flex-wrap items-center justify-between gap-3" style="border-color:var(--asl-border)">
+        <div>
+          <h1 id="pageTitle" class="text-xl font-bold leading-tight">Dashboard</h1>
+          <p id="pageSubtitle" class="text-xs mt-0.5" style="color:var(--asl-muted)">Interactive Windows 10/11 Preview • Engine activates after approval</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="statusPill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/40">
+            <span id="statusDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="statusLabel">Preview Armed</span>
+          </span>
+          <button id="topThemeBtn" title="Toggle Dark / Light Mode" class="asl-surface-hi px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer hover:opacity-90">
+            🌓 Theme
+          </button>
+          <button id="topLockBtn" class="asl-gradient text-white px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer hover:opacity-90">
+            🔒 Test Lock
+          </button>
+        </div>
+      </header>
+
+      <!-- Page Content -->
+      <div id="pageContent" class="p-5 space-y-5 flex-1"></div>
+    </main>
+  </div>
+
+  <!-- Interactive Lock Screen Overlay -->
+  <div id="lockModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4" style="background:rgba(6,9,26,0.88)">
+    <div id="lockCard" class="w-full max-w-sm rounded-3xl p-6 border border-violet-400/40 shadow-2xl text-white text-center relative"
+         style="background:linear-gradient(180deg,#141136,#23114d 55%,#0d1940)">
+      <button id="closeLockBtn" class="absolute top-4 right-4 text-slate-400 hover:text-white text-lg cursor-pointer px-2">✕</button>
+
+      <div class="w-16 h-16 mx-auto rounded-2xl asl-gradient flex items-center justify-center shadow-lg">
+        <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+      </div>
+
+      <h2 id="lockAppTitle" class="text-xl font-bold mt-4">Google Chrome</h2>
+      <p id="lockMessage" class="text-xs text-slate-300 mt-1">Demo preview PIN: 1234 (or tap Windows Hello)</p>
+
+      <div id="pinDots" class="flex justify-center gap-3 my-5"></div>
+
+      <div class="grid grid-cols-3 gap-2.5 max-w-[230px] mx-auto">
+        <button data-digit="1" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">1</button>
+        <button data-digit="2" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">2</button>
+        <button data-digit="3" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">3</button>
+        <button data-digit="4" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">4</button>
+        <button data-digit="5" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">5</button>
+        <button data-digit="6" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">6</button>
+        <button data-digit="7" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">7</button>
+        <button data-digit="8" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">8</button>
+        <button data-digit="9" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">9</button>
+        <button id="helloKeyBtn" title="Simulate Windows Hello" class="h-14 rounded-full bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 text-lg cursor-pointer">🪪</button>
+        <button data-digit="0" class="pin-btn h-14 rounded-full bg-white/15 hover:bg-violet-600/50 border border-white/15 text-lg font-semibold cursor-pointer">0</button>
+        <button id="backKeyBtn" title="Backspace" class="h-14 rounded-full bg-transparent hover:bg-white/10 text-lg cursor-pointer">⌫</button>
+      </div>
+
+      <div class="flex gap-2 justify-center mt-5">
+        <button id="helloActionBtn" class="asl-gradient px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">Simulate Windows Hello</button>
+        <button id="cancelLockBtn" class="px-4 py-2 rounded-xl text-xs font-semibold bg-white/10 border border-white/20 cursor-pointer">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white border border-violet-400/50 text-xs font-semibold shadow-xl"></div>
+
+  <script>
+    const state = {
+      page: "dashboard",
+      search: "",
+      filter: "All",
+      pinInput: "",
+      demoPin: "1234",
+      lockAppName: "Google Chrome",
+      lockError: false,
+      lockSuccess: false,
+      settings: {
+        protectionEnabled: true,
+        windowsHello: true,
+        passwordFallback: true,
+        lockOnWinL: true,
+        startup: false,
+        tray: true,
+        intruderAlert: true,
+        darkMode: true,
+        autoLock: "Immediately",
+        lockTheme: "Cosmic Purple",
+      },
+      apps: [
+        { id: "chrome", name: "Google Chrome", exe: "chrome.exe", publisher: "Google LLC", category: "Browser", color: "#3b82f6", icon: "🌐", protected: true },
+        { id: "explorer", name: "File Explorer", exe: "explorer.exe", publisher: "Microsoft Corporation", category: "Utilities", color: "#f59e0b", icon: "📁", protected: true },
+        { id: "notepad", name: "Notepad", exe: "notepad.exe", publisher: "Microsoft Corporation", category: "Utilities", color: "#38bdf8", icon: "📝", protected: true },
+        { id: "vscode", name: "Visual Studio Code", exe: "Code.exe", publisher: "Microsoft Corporation", category: "Developer", color: "#6366f1", icon: "💻", protected: false },
+        { id: "edge", name: "Microsoft Edge", exe: "msedge.exe", publisher: "Microsoft Corporation", category: "Browser", color: "#06b6d4", icon: "🧭", protected: false },
+        { id: "discord", name: "Discord", exe: "Discord.exe", publisher: "Discord Inc.", category: "Communication", color: "#7c3aed", icon: "💬", protected: false },
+        { id: "powershell", name: "Windows PowerShell", exe: "powershell.exe", publisher: "Microsoft Corporation", category: "Developer", color: "#2563eb", icon: "⚡", protected: false },
+        { id: "spotify", name: "Spotify", exe: "Spotify.exe", publisher: "Spotify AB", category: "Media", color: "#10b981", icon: "🎵", protected: false },
+        { id: "calc", name: "Calculator", exe: "calc.exe", publisher: "Microsoft Corporation", category: "Utilities", color: "#8b5cf6", icon: "🧮", protected: false },
+        { id: "taskmgr", name: "Task Manager", exe: "Taskmgr.exe", publisher: "Microsoft Corporation", category: "System", color: "#ec4899", icon: "📊", protected: false }
+      ],
+      history: [
+        { title: "Interactive Preview Ready", detail: "Windows 10/11 dashboard preview loaded (engine pending approval)", badge: "PREVIEW", time: nowTime(), icon: "ℹ️" },
+        { title: "Security Model Configured", detail: "Planned: Windows DPAPI + Windows Credential Manager + Windows Hello", badge: "SECURITY", time: nowTime(), icon: "🔐" }
+      ]
+    };
+
+    const pageMeta = {
+      dashboard: ["Dashboard", "Interactive Windows 10/11 Preview • Engine activates after approval"],
+      myapps: ["My Apps", "Simulated preview list (native WPF app scans real Windows apps & icons)"],
+      protected: ["Protected Apps", "Quickly manage or test-lock your selected applications"],
+      security: ["Security", "PIN, Password fallback, Windows Hello & DPAPI protection"],
+      settings: ["Settings", "Customize appearance, startup behavior & lock themes"],
+      history: ["Activity History", "Live audit log of every action you take in this preview"]
+    };
+
+    function nowTime() {
+      return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    }
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add("hidden"), 2300);
+    }
+
+    function logEvent(title, detail, badge, icon = "🔒") {
+      state.history.unshift({ title, detail, badge, time: nowTime(), icon });
+    }
+
+    function updateHeaderAndBadges() {
+      const protectedCount = state.apps.filter(a => a.protected).length;
+      document.getElementById("badgeTotal").textContent = state.apps.length;
+      document.getElementById("badgeProtected").textContent = protectedCount;
+      document.getElementById("pageTitle").textContent = pageMeta[state.page][0];
+      document.getElementById("pageSubtitle").textContent = pageMeta[state.page][1];
+
+      const pill = document.getElementById("statusPill");
+      const dot = document.getElementById("statusDot");
+      const lbl = document.getElementById("statusLabel");
+      if (state.settings.protectionEnabled) {
+        pill.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/40";
+        dot.className = "w-2 h-2 rounded-full bg-emerald-400";
+        lbl.textContent = "Preview Armed";
+      } else {
+        pill.className = "inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/40";
+        dot.className = "w-2 h-2 rounded-full bg-amber-400";
+        lbl.textContent = "Preview Paused";
+      }
+
+      document.querySelectorAll(".nav-btn").forEach(btn => {
+        const active = btn.dataset.page === state.page;
+        btn.classList.toggle("asl-nav-active", active);
+        btn.style.color = active ? "" : "var(--asl-muted)";
+      });
+    }
+
+    function authLabel() {
+      const { windowsHello, passwordFallback } = state.settings;
+      if (windowsHello && passwordFallback) return "PIN + Hello";
+      if (windowsHello) return "Windows Hello";
+      if (passwordFallback) return "PIN + Pass";
+      return "PIN Only";
+    }
+
+    function toggleSwitchHTML(id, on) {
+      return `<button data-toggle="${id}" class="toggle ${on ? "on" : ""}" aria-label="Toggle"></button>`;
+    }
+
+    function renderDashboard() {
+      const protectedApps = state.apps.filter(a => a.protected);
+      const on = state.settings.protectionEnabled;
+      return `
+        <section class="${on ? "asl-hero" : "asl-hero-paused"} rounded-2xl p-6 text-white shadow-xl">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="max-w-xl">
+              <span class="inline-block text-xs font-bold uppercase px-2.5 py-1 rounded-full bg-white/20">Interactive Preview • Engine Standby</span>
+              <h2 class="text-2xl font-bold mt-2">AS App Lock for Windows</h2>
+              <p class="text-sm text-slate-200 mt-1">Select apps, switch themes, and test the live PIN &amp; Windows Hello lock screen right here before Phase 2 builds the full locking engine.</p>
+              <div class="flex flex-wrap gap-2 mt-4">
+                <button onclick="openLock()" class="bg-white text-violet-900 font-bold text-xs px-4 py-2.5 rounded-xl cursor-pointer hover:opacity-90">🔒 Test Lock Screen</button>
+                <button onclick="goPage('myapps')" class="bg-white/20 border border-white/30 text-white font-semibold text-xs px-4 py-2.5 rounded-xl cursor-pointer hover:bg-white/25">Manage My Apps</button>
+              </div>
+            </div>
+            <div class="rounded-2xl bg-black/25 px-5 py-4 flex flex-col items-center shrink-0">
+              <span class="text-xs font-semibold text-slate-200 mb-2">Master Switch</span>
+              ${toggleSwitchHTML("protectionEnabled", on)}
+              <span class="text-xs font-bold mt-2 ${on ? "text-emerald-300" : "text-slate-300"}">${on ? "ENABLED" : "PAUSED"}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="asl-surface rounded-2xl p-4">
+            <div class="text-lg">🧩</div>
+            <div class="text-2xl font-bold mt-1">${state.apps.length}</div>
+            <div class="text-xs" style="color:var(--asl-muted)">Detected Apps</div>
+          </div>
+          <div class="asl-surface rounded-2xl p-4">
+            <div class="text-lg">🔒</div>
+            <div class="text-2xl font-bold mt-1">${protectedApps.length}</div>
+            <div class="text-xs" style="color:var(--asl-muted)">Protected Apps</div>
+          </div>
+          <div class="asl-surface rounded-2xl p-4">
+            <div class="text-lg">🪪</div>
+            <div class="text-lg font-bold mt-2 leading-tight">${authLabel()}</div>
+            <div class="text-xs mt-0.5" style="color:var(--asl-muted)">Auth Method</div>
+          </div>
+          <div class="asl-surface rounded-2xl p-4">
+            <div class="text-lg">🕘</div>
+            <div class="text-2xl font-bold mt-1">${state.history.length}</div>
+            <div class="text-xs" style="color:var(--asl-muted)">Activity Events</div>
+          </div>
+        </section>
+
+        <section class="grid grid-cols-1 lg:grid-cols-5 gap-4">
+          <div class="lg:col-span-3 asl-surface rounded-2xl p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-semibold text-base">Quick Access Protected Apps</h3>
+              <button onclick="goPage('protected')" class="text-xs font-semibold text-blue-400 cursor-pointer hover:underline">View All</button>
+            </div>
+            <div class="space-y-2.5">
+              ${protectedApps.length === 0
+                ? `<div class="text-sm py-6 text-center" style="color:var(--asl-muted)">No apps protected yet. Go to My Apps to lock apps.</div>`
+                : protectedApps.map(a => `
+                  <div class="asl-surface-hi rounded-xl p-3 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-9 h-9 rounded-xl flex items-center justify-center text-lg shrink-0" style="background:${a.color}30">${a.icon}</div>
+                      <div class="min-w-0">
+                        <div class="font-semibold text-sm truncate">${a.name}</div>
+                        <div class="text-xs truncate" style="color:var(--asl-muted)">${a.category} • ${a.exe}</div>
+                      </div>
+                    </div>
+                    <button onclick="openLock('${a.name}')" class="asl-surface px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer hover:border-blue-400 shrink-0">Test Lock</button>
+                  </div>
+                `).join("")}
+            </div>
+          </div>
+
+          <div class="lg:col-span-2 asl-surface rounded-2xl p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-semibold text-base">Recent Activity</h3>
+              <button onclick="goPage('history')" class="text-xs font-semibold text-blue-400 cursor-pointer hover:underline">Full Log</button>
+            </div>
+            <div class="space-y-2.5">
+              ${state.history.slice(0, 5).map(h => `
+                <div class="flex items-start gap-2.5 pb-2.5 border-b last:border-b-0" style="border-color:var(--asl-border)">
+                  <div class="w-7 h-7 rounded-lg bg-violet-500/20 flex items-center justify-center text-xs shrink-0">${h.icon}</div>
+                  <div class="min-w-0 flex-1">
+                    <div class="text-xs font-semibold truncate">${h.title}</div>
+                    <div class="text-xs truncate" style="color:var(--asl-muted)">${h.detail}</div>
+                  </div>
+                  <span class="text-xs shrink-0" style="color:var(--asl-muted)">${h.time.slice(0,5)}</span>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function renderMyApps() {
+      const filters = ["All", "Protected", "Unprotected", "Browser", "Developer", "Utilities"];
+      const q = state.search.toLowerCase();
+      const list = state.apps.filter(a => {
+        const matchQ = !q || a.name.toLowerCase().includes(q) || a.exe.toLowerCase().includes(q) || a.publisher.toLowerCase().includes(q);
+        const matchF = state.filter === "All" ? true
+          : state.filter === "Protected" ? a.protected
+          : state.filter === "Unprotected" ? !a.protected
+          : a.category === state.filter;
+        return matchQ && matchF;
+      }).sort((x, y) => Number(y.protected) - Number(x.protected));
+
+      return `
+        <div class="asl-surface rounded-2xl p-4 space-y-3">
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <input id="appSearch" value="${state.search}" placeholder="Search installed Windows apps..."
+                   class="asl-input flex-1 rounded-xl px-3.5 py-2 text-sm outline-none focus:border-blue-500" />
+            <div class="flex gap-2">
+              <button onclick="batchLock(true)" class="asl-gradient text-white text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer">Protect Visible</button>
+              <button onclick="batchLock(false)" class="asl-surface-hi text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer">Unlock All</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            ${filters.map(f => `
+              <button onclick="setFilter('${f}')" class="px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer ${state.filter === f ? "asl-gradient text-white" : "asl-surface-hi"}">${f}</button>
+            `).join("")}
+          </div>
+        </div>
+
+        <div class="space-y-2.5">
+          ${list.map(a => `
+            <div class="asl-surface rounded-2xl p-3.5 flex items-center justify-between gap-3 ${a.protected ? "border-violet-500/60" : ""}">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0" style="background:${a.color}30">${a.icon}</div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold text-sm truncate">${a.name}</span>
+                    ${a.protected ? `<span class="text-xs px-2 py-0.5 rounded-md bg-violet-500/20 text-violet-400 font-bold">LOCKED</span>` : ""}
+                  </div>
+                  <div class="text-xs truncate" style="color:var(--asl-muted)">${a.publisher} • ${a.exe}</div>
+                </div>
+              </div>
+              <div class="flex items-center gap-3 shrink-0">
+                <span class="hidden sm:inline text-xs px-2.5 py-1 rounded-lg asl-surface-hi" style="color:var(--asl-muted)">${a.category}</span>
+                <button onclick="toggleApp('${a.id}')" class="toggle ${a.protected ? "on" : ""}"></button>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      `;
+    }
+
+    function renderProtected() {
+      const list = state.apps.filter(a => a.protected);
+      return `
+        <div class="asl-surface rounded-2xl p-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 class="font-semibold text-base">Currently Protected Applications (${list.length})</h3>
+            <p class="text-xs mt-0.5" style="color:var(--asl-muted)">These apps require PIN, Password, or Windows Hello once the locking engine is active.</p>
+          </div>
+          <button onclick="goPage('myapps')" class="asl-gradient text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer">Add More Apps</button>
+        </div>
+        <div class="space-y-2.5">
+          ${list.length === 0
+            ? `<div class="asl-surface rounded-2xl p-8 text-center text-sm" style="color:var(--asl-muted)">No protected apps right now.</div>`
+            : list.map(a => `
+              <div class="asl-surface rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 border-violet-500/50">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-11 h-11 rounded-xl flex items-center justify-center text-xl shrink-0" style="background:${a.color}30">${a.icon}</div>
+                  <div class="min-w-0">
+                    <div class="font-semibold text-sm">${a.name}</div>
+                    <div class="text-xs" style="color:var(--asl-muted)">${a.exe} • ${a.category}</div>
+                  </div>
+                </div>
+                <div class="flex gap-2">
+                  <button onclick="openLock('${a.name}')" class="asl-surface-hi text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer">Preview Lock</button>
+                  <button onclick="toggleApp('${a.id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/40 cursor-pointer">Unlock</button>
+                </div>
+              </div>
+            `).join("")}
+        </div>
+      `;
+    }
+
+    function renderSecurity() {
+      const s = state.settings;
+      return `
+        <div class="asl-surface rounded-2xl p-5 space-y-4">
+          <h3 class="font-semibold text-base">Authentication Methods</h3>
+          <div class="flex items-center justify-between gap-4">
+            <div><div class="font-semibold text-sm">Windows Hello (Fingerprint / Face / PIN)</div><div class="text-xs" style="color:var(--asl-muted)">Native WinRT UserConsentVerifier API on Windows 10 &amp; 11</div></div>
+            ${toggleSwitchHTML("windowsHello", s.windowsHello)}
+          </div>
+          <hr style="border-color:var(--asl-border)" />
+          <div class="flex items-center justify-between gap-4">
+            <div><div class="font-semibold text-sm">Password Fallback</div><div class="text-xs" style="color:var(--asl-muted)">Allow master password when Windows Hello is unavailable</div></div>
+            ${toggleSwitchHTML("passwordFallback", s.passwordFallback)}
+          </div>
+          <hr style="border-color:var(--asl-border)" />
+          <div class="flex items-center justify-between gap-4">
+            <div><div class="font-semibold text-sm">Re-lock on Windows Lock (Win+L)</div><div class="text-xs" style="color:var(--asl-muted)">Clear authorized app sessions when the PC locks</div></div>
+            ${toggleSwitchHTML("lockOnWinL", s.lockOnWinL)}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="asl-surface rounded-2xl p-5">
+            <h3 class="font-semibold text-base">Change Preview PIN</h3>
+            <p class="text-xs mt-1" style="color:var(--asl-muted)">Enter 4 or 6 numeric digits to test in the live lock overlay.</p>
+            <div class="flex gap-2 mt-3">
+              <input id="newPinInput" maxlength="6" placeholder="e.g. 2580" class="asl-input rounded-xl px-3 py-2 text-sm w-36 outline-none" />
+              <button onclick="updatePin()" class="asl-gradient text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer">Update PIN</button>
+            </div>
+            <div class="text-xs text-violet-400 mt-2">Current demo PIN: <strong>${state.demoPin}</strong></div>
+          </div>
+
+          <div class="asl-surface rounded-2xl p-5">
+            <h3 class="font-semibold text-base">Credential Storage</h3>
+            <div class="inline-block text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 mt-2">DPAPI + Credential Manager</div>
+            <p class="text-xs mt-2 leading-relaxed" style="color:var(--asl-muted)">Matching the Android PBKDF2-SHA256 + Keystore architecture, Phase 2 encrypts secrets via Windows DPAPI and stores salted hashes only.</p>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSettings() {
+      const s = state.settings;
+      const themes = ["Cosmic Purple", "Electric Blue", "Midnight Minimal", "Frosted Aurora"];
+      const timings = ["Immediately", "After 1 minute", "After 5 minutes", "When Windows locks"];
+      return `
+        <div class="asl-surface rounded-2xl p-5 space-y-4">
+          <h3 class="font-semibold text-base">Appearance &amp; Theme</h3>
+          <div class="flex items-center justify-between gap-4">
+            <div><div class="font-semibold text-sm">Dark Navy Mode</div><div class="text-xs" style="color:var(--asl-muted)">Switch live between Dark Navy and Light Mode</div></div>
+            ${toggleSwitchHTML("darkMode", s.darkMode)}
+          </div>
+          <hr style="border-color:var(--asl-border)" />
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><div class="font-semibold text-sm">Lock Screen Theme</div><div class="text-xs" style="color:var(--asl-muted)">Applied immediately to the Lock Screen Preview</div></div>
+            <select onchange="setLockTheme(this.value)" class="asl-input rounded-xl px-3 py-2 text-xs font-semibold outline-none">
+              ${themes.map(t => `<option value="${t}" ${s.lockTheme === t ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+          </div>
+          <hr style="border-color:var(--asl-border)" />
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div><div class="font-semibold text-sm">Auto-Lock Timing</div><div class="text-xs" style="color:var(--asl-muted)">Grace period after leaving a protected app</div></div>
+            <select onchange="setAutoLock(this.value)" class="asl-input rounded-xl px-3 py-2 text-xs font-semibold outline-none">
+              ${timings.map(t => `<option value="${t}" ${s.autoLock === t ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="asl-surface rounded-2xl p-5 space-y-4">
+          <h3 class="font-semibold text-base">Windows Behavior</h3>
+          <div class="flex items-center justify-between gap-4">
+            <div><div class="font-semibold text-sm">Launch at Windows Startup</div><div class="text-xs" style="color:var(--asl-muted)">Auto-start AS App Lock on sign-in</div></div>
+            ${toggleSwitchHTML("startup", s.startup)}
+          </div>
+          <hr style="border-color:var(--asl-border)" />
+          <div class="flex items-center justify-between gap-4">
+            <div><div class="font-semibold text-sm">Minimize to System Tray</div><div class="text-xs" style="color:var(--asl-muted)">Keep protection running quietly near the clock</div></div>
+            ${toggleSwitchHTML("tray", s.tray)}
+          </div>
+          <hr style="border-color:var(--asl-border)" />
+          <div class="flex items-center justify-between gap-4">
+            <div><div class="font-semibold text-sm">Intruder Alert Notifications</div><div class="text-xs" style="color:var(--asl-muted)">Alert on repeated failed unlock attempts</div></div>
+            ${toggleSwitchHTML("intruderAlert", s.intruderAlert)}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHistory() {
+      return `
+        <div class="asl-surface rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <h3 class="font-semibold text-base">Live Activity &amp; Audit Log</h3>
+            <p class="text-xs" style="color:var(--asl-muted)">Every interaction in this preview appears here in real time.</p>
+          </div>
+          <button onclick="clearHistory()" class="asl-surface-hi text-xs font-semibold px-3.5 py-2 rounded-xl cursor-pointer">Clear History</button>
+        </div>
+        <div class="space-y-2.5">
+          ${state.history.length === 0
+            ? `<div class="asl-surface rounded-2xl p-8 text-center text-sm" style="color:var(--asl-muted)">Activity log is empty.</div>`
+            : state.history.map(h => `
+              <div class="asl-surface rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-9 h-9 rounded-xl bg-violet-500/20 flex items-center justify-center text-sm shrink-0">${h.icon}</div>
+                  <div class="min-w-0">
+                    <div class="font-semibold text-sm truncate">${h.title}</div>
+                    <div class="text-xs truncate" style="color:var(--asl-muted)">${h.detail}</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="text-xs px-2 py-0.5 rounded-md bg-blue-500/20 text-sky-400 font-bold">${h.badge}</span>
+                  <span class="text-xs" style="color:var(--asl-muted)">${h.time}</span>
+                </div>
+              </div>
+            `).join("")}
+        </div>
+      `;
+    }
+
+    function render() {
+      document.body.classList.toggle("asl-light", !state.settings.darkMode);
+      updateHeaderAndBadges();
+      const container = document.getElementById("pageContent");
+      if (state.page === "dashboard") container.innerHTML = renderDashboard();
+      else if (state.page === "myapps") container.innerHTML = renderMyApps();
+      else if (state.page === "protected") container.innerHTML = renderProtected();
+      else if (state.page === "security") container.innerHTML = renderSecurity();
+      else if (state.page === "settings") container.innerHTML = renderSettings();
+      else container.innerHTML = renderHistory();
+
+      container.querySelectorAll("[data-toggle]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.toggle;
+          state.settings[key] = !state.settings[key];
+          logEvent(`${key} ${state.settings[key] ? "Enabled" : "Disabled"}`, "Updated preview setting", "SETTINGS", "⚙️");
+          toast(`${key} ${state.settings[key] ? "enabled" : "disabled"}`);
+          render();
+        });
+      });
+
+      const searchEl = document.getElementById("appSearch");
+      if (searchEl) {
+        searchEl.addEventListener("input", (e) => {
+          state.search = e.target.value;
+          const pos = e.target.selectionStart;
+          render();
+          const refreshed = document.getElementById("appSearch");
+          if (refreshed) { refreshed.focus(); refreshed.setSelectionRange(pos, pos); }
+        });
+      }
+    }
+
+    function goPage(p) { state.page = p; render(); }
+    function setFilter(f) { state.filter = f; render(); }
+    function toggleApp(id) {
+      const app = state.apps.find(a => a.id === id);
+      if (!app) return;
+      app.protected = !app.protected;
+      logEvent(app.protected ? `Protected ${app.name}` : `Unlocked ${app.name}`, app.exe, app.protected ? "LOCKED" : "UNLOCKED", app.protected ? "🔒" : "🔓");
+      toast(app.protected ? `${app.name} locked` : `${app.name} unlocked`);
+      render();
+    }
+    function batchLock(lock) {
+      let count = 0;
+      state.apps.forEach(a => {
+        if (lock && !a.protected) { a.protected = true; count++; }
+        if (!lock && a.protected) { a.protected = false; count++; }
+      });
+      if (count) logEvent(lock ? "Batch Protected Apps" : "Unlocked All Apps", `${count} application(s) updated`, "BATCH", lock ? "🔒" : "🔓");
+      toast(lock ? `Protected ${count} app(s)` : `Unlocked ${count} app(s)`);
+      render();
+    }
+    function updatePin() {
+      const val = (document.getElementById("newPinInput")?.value || "").trim();
+      if (/^\d{4}$|^\d{6}$/.test(val)) {
+        state.demoPin = val;
+        logEvent("Preview PIN Updated", `Set ${val.length}-digit demo PIN`, "SECURITY", "🔑");
+        toast(`Preview PIN updated (${val.length} digits)`);
+        render();
+      } else {
+        toast("Enter 4 or 6 digits only");
+      }
+    }
+    function setLockTheme(v) {
+      state.settings.lockTheme = v;
+      logEvent("Lock Theme Changed", v, "THEME", "🎨");
+      toast(`Lock theme: ${v}`);
+    }
+    function setAutoLock(v) {
+      state.settings.autoLock = v;
+      logEvent("Auto-Lock Timing Updated", v, "SECURITY", "⏱️");
+      toast(`Auto-lock: ${v}`);
+    }
+    function clearHistory() {
+      state.history = [];
+      toast("Activity history cleared");
+      render();
+    }
+
+    function applyLockThemeGradient() {
+      const card = document.getElementById("lockCard");
+      const g = {
+        "Cosmic Purple": "linear-gradient(180deg,#141136,#23114d 55%,#0d1940)",
+        "Electric Blue": "linear-gradient(180deg,#061024,#0b2a59 55%,#091b3a)",
+        "Midnight Minimal": "linear-gradient(180deg,#07090f,#0e121e 55%,#07090f)",
+        "Frosted Aurora": "linear-gradient(180deg,#141136,#1b2a6b 55%,#2e1065)"
+      };
+      card.style.background = g[state.settings.lockTheme] || g["Cosmic Purple"];
+    }
+
+    function renderPinDots() {
+      const dots = document.getElementById("pinDots");
+      dots.innerHTML = Array.from({ length: state.demoPin.length }).map((_, i) => {
+        const filled = i < state.pinInput.length;
+        const color = state.lockError ? "#f43f5e" : state.lockSuccess ? "#10b981" : "#38bdf8";
+        return `<span class="w-4 h-4 rounded-full border-2 transition" style="border-color:${filled || state.lockError || state.lockSuccess ? color : "rgba(255,255,255,0.45)"};background:${filled ? color : "transparent"}"></span>`;
+      }).join("");
+    }
+
+    function openLock(appName) {
+      state.lockAppName = appName || (state.apps.find(a => a.protected)?.name || "Protected App");
+      state.pinInput = "";
+      state.lockError = false;
+      state.lockSuccess = false;
+      applyLockThemeGradient();
+      document.getElementById("lockAppTitle").textContent = state.lockAppName;
+      document.getElementById("lockMessage").textContent = `Demo preview PIN: ${state.demoPin} (or tap Windows Hello)`;
+      document.getElementById("lockModal").classList.remove("hidden");
+      document.getElementById("lockModal").classList.add("flex");
+      renderPinDots();
+    }
+
+    function closeLock() {
+      document.getElementById("lockModal").classList.add("hidden");
+      document.getElementById("lockModal").classList.remove("flex");
+    }
+
+    function pressDigit(d) {
+      if (state.lockSuccess || state.pinInput.length >= state.demoPin.length) return;
+      state.lockError = false;
+      state.pinInput += d;
+      renderPinDots();
+      if (state.pinInput.length === state.demoPin.length) {
+        if (state.pinInput === state.demoPin) {
+          state.lockSuccess = true;
+          document.getElementById("lockMessage").textContent = `✓ Unlocked ${state.lockAppName}!`;
+          logEvent("Preview Unlock Succeeded", `PIN verified for ${state.lockAppName}`, "UNLOCKED", "✅");
+          render();
+          renderPinDots();
+        } else {
+          state.lockError = true;
+          state.pinInput = "";
+          document.getElementById("lockMessage").textContent = `Wrong PIN! Hint: ${state.demoPin}`;
+          const card = document.getElementById("lockCard");
+          card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
+          logEvent("Failed Preview Attempt", `Incorrect PIN on ${state.lockAppName}`, "ALERT", "⚠️");
+          render();
+          renderPinDots();
+        }
+      }
+    }
+
+    function triggerHello() {
+      state.lockError = false;
+      state.lockSuccess = true;
+      document.getElementById("lockMessage").textContent = `✓ Windows Hello verified for ${state.lockAppName}!`;
+      logEvent("Windows Hello Preview", `Biometric unlock simulated for ${state.lockAppName}`, "HELLO", "🪪");
+      render();
+      renderPinDots();
+    }
+
+    document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => goPage(btn.dataset.page)));
+    document.getElementById("sidebarLockBtn").addEventListener("click", () => openLock());
+    document.getElementById("topLockBtn").addEventListener("click", () => openLock());
+    document.getElementById("topThemeBtn").addEventListener("click", () => {
+      state.settings.darkMode = !state.settings.darkMode;
+      logEvent("Theme Switched", state.settings.darkMode ? "Dark Navy mode" : "Light mode", "THEME", "🌓");
+      render();
+    });
+    document.getElementById("closeLockBtn").addEventListener("click", closeLock);
+    document.getElementById("cancelLockBtn").addEventListener("click", closeLock);
+    document.getElementById("backKeyBtn").addEventListener("click", () => { state.pinInput = state.pinInput.slice(0, -1); renderPinDots(); });
+    document.getElementById("helloKeyBtn").addEventListener("click", triggerHello);
+    document.getElementById("helloActionBtn").addEventListener("click", triggerHello);
+    document.querySelectorAll(".pin-btn").forEach(b => b.addEventListener("click", () => pressDigit(b.dataset.digit)));
+
+    document.addEventListener("keydown", (e) => {
+      if (document.getElementById("lockModal").classList.contains("hidden")) return;
+      if (e.key === "Escape") closeLock();
+      else if (e.key === "Backspace") { state.pinInput = state.pinInput.slice(0, -1); renderPinDots(); }
+      else if (/^\d$/.test(e.key)) pressDigit(e.key);
+    });
+
+    render();
+  </script>
+</body>
+</html>

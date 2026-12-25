@@ -1,0 +1,51 @@
+# ─── Android / Gradle ───
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.keystore
+*.jks
+google-services.json
+
+# ─── Android Studio / IntelliJ ───
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# ─── Windows / .NET / WPF ───
+windows/**/bin/
+windows/**/obj/
+windows/**/publish/
+.vs/
+*.user
+*.suo
+*.cache
+*.nupkg
+*.snupkg
+*.msix
+*.appx
+*.pfx
+*.p12
+
+# ─── Secrets & Local Data ───
+.env
+.env.*
+secrets.*
+*.dat
+/ASAppLock/
+
+# ─── OS & Temp Files ───
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
